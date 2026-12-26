@@ -1,5 +1,6 @@
 node_modules/
 dist/
+public/duckdb/
 test-results/
 playwright-report/
 blob-report/
