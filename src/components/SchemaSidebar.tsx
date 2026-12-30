@@ -40,8 +40,6 @@ export const SchemaSidebar: React.FC<SchemaSidebarProps> = ({
     setExpandedTables((prev) => ({ ...prev, [file.name.replace(/\.[^.]+$/, '').toLowerCase()]: true }));
   };
 
-  const totalRows = catalog.reduce((acc, t) => acc + t.rowCount, 0);
-
   return (
     <aside
       className="qf-sidebar"
@@ -86,7 +84,7 @@ export const SchemaSidebar: React.FC<SchemaSidebarProps> = ({
       >
         <Upload size={18} color="#2dd4bf" aria-hidden="true" />
         <div className="qf-dropzone-title">Drop CSV, Parquet, or JSON</div>
-        <div className="qf-dropzone-hint">Zero-upload local DuckDB ingestion</div>
+        <div className="qf-dropzone-hint">Files stay in your browser</div>
       </div>
 
       <div className="qf-sidebar-actions">
@@ -98,7 +96,7 @@ export const SchemaSidebar: React.FC<SchemaSidebarProps> = ({
           onClick={() => fileInputRef.current?.click()}
         >
           <FileSpreadsheet size={13} aria-hidden="true" />
-          Browse File
+          Browse
         </button>
         <button
           type="button"
@@ -110,13 +108,12 @@ export const SchemaSidebar: React.FC<SchemaSidebarProps> = ({
           onClick={() => void onDemoParquetRoundtrip()}
         >
           <Database size={13} aria-hidden="true" />
-          Parquet Demo
+          Parquet demo
         </button>
       </div>
 
       <div className="qf-section-heading">
-        <span>Schema Inspector</span>
-        <span className="tabular">{totalRows.toLocaleString('en-US')} rows</span>
+        <span>Schema</span>
       </div>
 
       <div className="qf-schema-list" data-testid="schema-catalog">
@@ -146,23 +143,6 @@ export const SchemaSidebar: React.FC<SchemaSidebarProps> = ({
 
               {isOpen && (
                 <div className="qf-schema-cols">
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '2px 6px 4px',
-                      fontSize: '10px',
-                      color: '#94a3b8',
-                      fontFamily: 'var(--font-mono)',
-                    }}
-                  >
-                    <span>
-                      {tbl.formatBadge} • {tbl.rowCount.toLocaleString('en-US')} rows
-                    </span>
-                    {tbl.loadMs !== undefined && <span className="tabular">{tbl.loadMs} ms</span>}
-                  </div>
-
                   {tbl.columns.map((col) => (
                     <button
                       key={col.name}

@@ -49,7 +49,7 @@ function formatMetric(n: number): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function interpolateHeatmapColor(t: number): string {
+function interpolateHeatmapColor(t: number) {
   // Deep slate -> Teal (#14b8a6) -> Indigo (#6366f1) -> Warm Amber (#f59e0b)
   const clamped = Math.max(0, Math.min(1, t));
   const stops: [number, number, number][] = [
@@ -66,7 +66,17 @@ function interpolateHeatmapColor(t: number): string {
   const r = Math.round(c0[0] + (c1[0] - c0[0]) * frac);
   const g = Math.round(c0[1] + (c1[1] - c0[1]) * frac);
   const b = Math.round(c0[2] + (c1[2] - c0[2]) * frac);
-  return `rgb(${r}, ${g}, ${b})`;
+  // Mid-tone cells need a dark label backing to maintain 4.5:1 contrast.
+  const linear = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return {
+    background: `rgb(${r}, ${g}, ${b})`,
+    foreground: luminance >= 0.193 ? '#080c13' : '#f8fafc',
+    needsBacking: luminance > 0.17 && luminance < 0.193,
+  };
 }
 
 export function deriveDefaultChartConfig(
@@ -200,7 +210,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
           21,
         );
         ctx.fillStyle = '#2dd4bf';
-        ctx.font = '600 11px "JetBrains Mono", monospace';
+        ctx.font = '600 12px "JetBrains Mono", monospace';
         ctx.textAlign = 'right';
         ctx.fillText('query-forge.erviclabs.com', width - 14, 21);
         ctx.textAlign = 'left';
@@ -211,7 +221,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         ctx.fillStyle = '#94a3b8';
         ctx.font = '500 12px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('Run a SQL query with numeric columns to render charts.', width / 2, headerOffset + height / 2);
+        ctx.fillText('Run a SQL query with numeric columns to render charts.', width / 2, headerOffset + height / 2, width - 24);
         ctx.restore();
         return hits;
       }
@@ -279,21 +289,22 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         const cellH = plotH / Math.max(1, rowLabels.length);
 
         // Legend bar top right
-        ctx.font = '600 10.5px "JetBrains Mono", monospace';
+        ctx.font = '600 12px "JetBrains Mono", monospace';
         ctx.fillStyle = '#94a3b8';
         ctx.fillText(
           `${frame.columns[rowColIdx]?.name} × ${frame.columns[xColIdx]?.name} → ${frame.columns[valColIdx]?.name}`,
           12,
           headerOffset + 16,
+          width - 24,
         );
 
         for (let ri = 0; ri < rowLabels.length; ri++) {
           const rLabel = rowLabels[ri];
           const cy = padTop + ri * cellH;
           ctx.fillStyle = '#cbd5e1';
-          ctx.font = '500 10.5px "JetBrains Mono", monospace';
+          ctx.font = '500 12px "JetBrains Mono", monospace';
           ctx.textAlign = 'right';
-          ctx.fillText(rLabel.slice(0, 17), padLeft - 8, cy + cellH / 2 + 3.5);
+          if (ri % Math.ceil(16 / cellH) === 0) ctx.fillText(rLabel.slice(0, 17), padLeft - 8, cy + cellH / 2 + 3.5, padLeft - 12);
 
           for (let ci = 0; ci < colLabels.length; ci++) {
             const cLabel = colLabels[ci];
@@ -302,14 +313,23 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
             const v = matrixValues.get(k);
             const norm = v === undefined ? 0 : maxV === minV ? 0.65 : (v - minV) / (maxV - minV);
 
-            ctx.fillStyle = v === undefined ? '#111827' : interpolateHeatmapColor(norm);
+            const colors = interpolateHeatmapColor(norm);
+            ctx.fillStyle = v === undefined ? '#111827' : colors.background;
             ctx.fillRect(cx + 1.5, cy + 1.5, Math.max(2, cellW - 3), Math.max(2, cellH - 3));
 
             if (v !== undefined && cellW >= 46 && cellH >= 20) {
-              ctx.fillStyle = norm > 0.68 ? '#080c13' : '#f8fafc';
-              ctx.font = '700 10px "JetBrains Mono", monospace';
+              ctx.font = '700 12px "JetBrains Mono", monospace';
               ctx.textAlign = 'center';
-              ctx.fillText(formatMetric(v), cx + cellW / 2, cy + cellH / 2 + 3.5);
+              const metric = formatMetric(v);
+              const centerX = cx + cellW / 2;
+              const centerY = cy + cellH / 2;
+              if (colors.needsBacking) {
+                const labelWidth = Math.min(cellW - 4, ctx.measureText(metric).width + 4);
+                ctx.fillStyle = '#080c13';
+                ctx.fillRect(centerX - labelWidth / 2, centerY - 8, labelWidth, 16);
+              }
+              ctx.fillStyle = colors.foreground;
+              ctx.fillText(metric, centerX, centerY + 3.5, cellW - 6);
             }
 
             if (v !== undefined) {
@@ -336,12 +356,13 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
 
         // X column labels
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '500 10px "JetBrains Mono", monospace';
+        ctx.font = '500 12px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        for (let ci = 0; ci < colLabels.length; ci++) {
+        const columnStride = Math.max(1, Math.ceil(76 / cellW));
+        for (let ci = 0; ci < colLabels.length; ci += columnStride) {
           const cx = padLeft + ci * cellW + cellW / 2;
-          const label = colLabels[ci].slice(0, Math.max(5, Math.floor(cellW / 7)));
-          ctx.fillText(label, cx, padTop + plotH + 16);
+          const label = colLabels[ci].slice(0, 10);
+          ctx.fillText(label, Math.min(cx, width - 40), padTop + plotH + 16, columnStride * cellW - 4);
         }
 
         ctx.restore();
@@ -379,7 +400,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         }
 
         const padLeft = 58;
-        const padRight = 20;
+        const padRight = 34;
         const padTop = headerOffset + 24;
         const padBottom = 32;
         const plotW = Math.max(60, width - padLeft - padRight);
@@ -388,7 +409,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         if (pts.length === 0) {
           ctx.fillStyle = '#94a3b8';
           ctx.font = '500 12px "JetBrains Mono", monospace';
-          ctx.fillText('Select numeric X and Y columns for scatter view.', padLeft, padTop + 40);
+          ctx.fillText('Select numeric X and Y columns for scatter view.', padLeft, padTop + 40, plotW);
           ctx.restore();
           return hits;
         }
@@ -399,8 +420,8 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         // Gridlines
         ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
         ctx.lineWidth = 1;
-        ctx.font = '500 10px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#64748b';
+        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#94a3b8';
         for (let g = 0; g <= 4; g++) {
           const frac = g / 4;
           const gy = padTop + plotH - frac * plotH;
@@ -418,6 +439,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
           `${frame.columns[xIdx]?.name} vs ${frame.columns[yIdx]?.name} (${pts.length.toLocaleString('en-US')} pts)`,
           padLeft,
           headerOffset + 15,
+          plotW,
         );
 
         for (let i = 0; i < pts.length; i++) {
@@ -455,7 +477,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         }
 
         // X min/max axis labels
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#94a3b8';
         ctx.textAlign = 'left';
         ctx.fillText(formatMetric(minX), padLeft, padTop + plotH + 18);
         ctx.textAlign = 'right';
@@ -520,7 +542,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
       if (maxVal === minVal) maxVal = minVal + 1;
 
       const padLeft = 60;
-      const padRight = 18;
+      const padRight = 34;
       const padTop = headerOffset + 26;
       const padBottom = 34;
       const plotW = Math.max(60, width - padLeft - padRight);
@@ -529,25 +551,26 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
       const valueToY = (v: number) => padTop + plotH - ((v - minVal) / span) * plotH;
 
       // Legend header
-      ctx.font = '600 10.5px "JetBrains Mono", monospace';
+      ctx.font = '600 12px "JetBrains Mono", monospace';
       ctx.fillStyle = SERIES_COLORS.tealBright;
       ctx.fillRect(padLeft, headerOffset + 8, 9, 9);
       ctx.fillStyle = '#cbd5e1';
       const y1Name = frame.columns[y1Idx]?.name ?? 'Series 1';
-      ctx.fillText(y1Name, padLeft + 14, headerOffset + 16);
+      const legendWidth = plotW / (y2Idx >= 0 ? 2 : 1);
+      ctx.fillText(y1Name, padLeft + 14, headerOffset + 16, legendWidth - 20);
 
       if (y2Idx >= 0) {
-        const leg2X = padLeft + 26 + ctx.measureText(y1Name).width;
+        const leg2X = padLeft + legendWidth;
         ctx.fillStyle = SERIES_COLORS.indigoBright;
         ctx.fillRect(leg2X, headerOffset + 8, 9, 9);
         ctx.fillStyle = '#cbd5e1';
-        ctx.fillText(frame.columns[y2Idx]?.name ?? 'Series 2', leg2X + 14, headerOffset + 16);
+        ctx.fillText(frame.columns[y2Idx]?.name ?? 'Series 2', leg2X + 14, headerOffset + 16, legendWidth - 20);
       }
 
       // Horizontal gridlines
       ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
       ctx.lineWidth = 1;
-      ctx.font = '500 10px "JetBrains Mono", monospace';
+      ctx.font = '500 12px "JetBrains Mono", monospace';
       for (let g = 0; g <= 4; g++) {
         const frac = g / 4;
         const val = minVal + frac * span;
@@ -557,7 +580,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
         ctx.lineTo(padLeft + plotW, gy);
         ctx.stroke();
 
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#94a3b8';
         ctx.textAlign = 'right';
         ctx.fillText(formatMetric(val), padLeft - 8, gy + 3);
       }
@@ -712,14 +735,14 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
       const maxXLabels = Math.max(3, Math.floor(plotW / 76));
       const labelStride = Math.max(1, Math.ceil(labels.length / maxXLabels));
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '500 10px "JetBrains Mono", monospace';
+      ctx.font = '500 12px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       for (let i = 0; i < labels.length; i += labelStride) {
         const lx =
           config.mode === 'bar'
             ? padLeft + i * stepW + stepW / 2
             : padLeft + (labels.length === 1 ? plotW / 2 : (i / (labels.length - 1)) * plotW);
-        ctx.fillText(labels[i].slice(0, 13), lx, padTop + plotH + 17);
+        ctx.fillText(labels[i].slice(0, 13), lx, padTop + plotH + 17, 64);
       }
 
       ctx.restore();
@@ -784,7 +807,7 @@ export const AutoChartBuilder: React.FC<AutoChartBuilderProps> = ({
     { id: 'line', label: 'Line', icon: <TrendingUp size={13} aria-hidden="true" /> },
     { id: 'area', label: 'Area', icon: <Activity size={13} aria-hidden="true" /> },
     { id: 'scatter', label: 'Scatter', icon: <ScatterChart size={13} aria-hidden="true" /> },
-    { id: 'heatmap', label: 'Cohort / Heatmap', icon: <Grid size={13} aria-hidden="true" /> },
+    { id: 'heatmap', label: 'Heatmap', icon: <Grid size={13} aria-hidden="true" /> },
   ];
 
   return (

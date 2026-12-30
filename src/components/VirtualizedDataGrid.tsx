@@ -211,42 +211,38 @@ export const VirtualizedDataGrid: React.FC<VirtualizedDataGridProps> = ({
       </div>
 
       <div className="qf-grid-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
-          <div className="qf-search-wrap">
-            <Search size={13} color="#94a3b8" aria-hidden="true" />
-            <input
-              type="search"
-              className="qf-search-input"
-              placeholder="Quick filter across rows..."
-              aria-label="Filter query result rows"
-              data-testid="grid-quick-search"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setScrollTop(0);
-                if (viewportRef.current) viewportRef.current.scrollTop = 0;
-              }}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="qf-btn-ghost"
-                style={{ padding: '1px 4px', border: 0 }}
-                aria-label="Clear filter"
-                onClick={() => setSearchQuery('')}
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-
-          <span className="qf-metric-pill tabular" data-testid="grid-row-count">
-            Showing <strong>{totalVisible.toLocaleString('en-US')}</strong>
-            {totalVisible !== frame.rowCount ? ` of ${frame.rowCount.toLocaleString('en-US')}` : ''} rows
-            {' • '}
-            {frame.columns.length} cols
-          </span>
+        <div className="qf-search-wrap">
+          <Search size={13} color="#94a3b8" aria-hidden="true" />
+          <input
+            type="search"
+            className="qf-search-input"
+            placeholder="Filter rows"
+            aria-label="Filter query result rows"
+            data-testid="grid-quick-search"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setScrollTop(0);
+              if (viewportRef.current) viewportRef.current.scrollTop = 0;
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="qf-btn-ghost"
+              style={{ width: 44, flexShrink: 0 }}
+              aria-label="Clear filter"
+              onClick={() => setSearchQuery('')}
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
+
+        <span className={searchQuery ? 'tabular' : 'sr-only'} data-testid="grid-row-count">
+          Showing {totalVisible.toLocaleString('en-US')}
+          {totalVisible !== frame.rowCount ? ` of ${frame.rowCount.toLocaleString('en-US')}` : ''} rows
+        </span>
 
         <div className="qf-export-group">
           <button
@@ -256,7 +252,7 @@ export const VirtualizedDataGrid: React.FC<VirtualizedDataGridProps> = ({
             onClick={handleExportCsv}
           >
             <Download size={13} aria-hidden="true" />
-            Export CSV
+            CSV
           </button>
           <button
             type="button"
@@ -265,7 +261,7 @@ export const VirtualizedDataGrid: React.FC<VirtualizedDataGridProps> = ({
             onClick={handleExportJson}
           >
             <Download size={13} aria-hidden="true" />
-            Export JSON
+            JSON
           </button>
           {onExportParquet && (
             <button
@@ -387,7 +383,7 @@ export const VirtualizedDataGrid: React.FC<VirtualizedDataGridProps> = ({
                     color: '#94a3b8',
                   }}
                 >
-                  No matching rows found for current query or filter.
+                  {searchQuery ? 'No matching rows' : 'No rows returned'}
                 </td>
               </tr>
             )}

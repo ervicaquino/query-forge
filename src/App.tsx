@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clock,
+  ChartColumn,
   Columns3,
   Database,
   Layers,
   LayoutGrid,
   Play,
-  Sparkles,
+  CodeXml,
+  LockKeyhole,
   Terminal,
 } from 'lucide-react';
 import { AutoChartBuilder } from './components/AutoChartBuilder';
@@ -27,6 +28,25 @@ import type {
 } from './types/workbench';
 import { triggerFileDownload } from './utils/exportData';
 
+const datasetLabels: Record<DatasetId, string> = {
+  ecommerce_orders: 'E-commerce',
+  bay_area_trips: 'Transit',
+  saas_telemetry: 'SaaS',
+};
+
+const sampleLabels: Record<string, string> = {
+  'ecom-monthly-growth': 'Monthly revenue growth',
+  'ecom-cohort-heatmap': 'Churn by cohort and region',
+  'ecom-category-percentiles': 'Revenue percentiles',
+  'ecom-raw-100k': 'All orders',
+  'transit-hourly-commute': 'Hourly commute volume',
+  'transit-zone-heatmap': 'Demand by zone and mode',
+  'transit-distance-scatter': 'Distance vs. fare',
+  'saas-latency-percentiles': 'Latency percentiles',
+  'saas-daily-moving-avg': 'Daily throughput',
+  'saas-pop-tier-heatmap': 'Latency by plan tier',
+};
+
 type WorkspaceViewMode = 'split' | 'grid' | 'chart';
 
 export const App: React.FC = () => {
@@ -40,7 +60,7 @@ export const App: React.FC = () => {
   const [sqlText, setSqlText] = useState<string>(defaultTemplate.sql);
 
   const [bootStatus, setBootStatus] = useState<'booting' | 'ready' | 'error'>('booting');
-  const [bootSummary, setBootSummary] = useState<string>('Initializing DuckDB-WASM...');
+  const gutterRef = useRef<HTMLDivElement>(null);
   const [isRunningQuery, setIsRunningQuery] = useState<boolean>(false);
   const [queryError, setQueryError] = useState<string | null>(null);
 
@@ -97,7 +117,6 @@ export const App: React.FC = () => {
     let cancelled = false;
 
     const boot = async () => {
-      const t0 = performance.now();
       try {
         const lowLevel = await createBrowserLowLevelDuckDB();
         if (cancelled) {
@@ -107,18 +126,14 @@ export const App: React.FC = () => {
         const engine = new QueryForgeWorkbenchEngine(lowLevel);
         engineRef.current = engine;
 
-        const preloadStats = await engine.preloadAllSyntheticDatasets();
+        await engine.preloadAllSyntheticDatasets();
         const schema = await engine.getSchemaCatalog();
         const initialFrame = await engine.executeQuery(defaultTemplate.sql);
 
         if (cancelled) return;
 
-        const totalBootMs = Math.round(performance.now() - t0);
         setCatalog(schema);
         setResultFrame(initialFrame);
-        setBootSummary(
-          `${(preloadStats.totalRows / 1000).toFixed(0)}k rows • ${preloadStats.totalLoadMs} ms gen • ${totalBootMs} ms boot`,
-        );
         setBootStatus('ready');
       } catch (err) {
         if (cancelled) return;
@@ -177,6 +192,8 @@ export const App: React.FC = () => {
   };
 
   const handleInsertToken = (token: string) => {
+    setMobileSchemaOpen(false);
+    setActiveTemplateId('');
     const el = textareaRef.current;
     if (!el) {
       setSqlText((prev) => `${prev} ${token}`);
@@ -272,64 +289,24 @@ export const App: React.FC = () => {
   return (
     <div className="qf-shell">
       <header className="qf-topbar">
-        <div className="qf-topbar-left">
-          <a
-            href="https://erviclabs.com"
-            className="qf-backlink"
-            data-testid="ervic-labs-link"
-          >
-            ← Ervic Labs
-          </a>
-
-          <div className="qf-brand">
-            <span className="qf-brand-mark" aria-hidden="true">
-              <Terminal size={15} />
-            </span>
-            <div className="qf-brand-text">
-              <span className="qf-brand-title">QueryForge</span>
-              <span className="qf-brand-sub">DUCKDB-WASM // SQL &amp; BI ANALYTICS WORKBENCH</span>
-            </div>
-          </div>
+        <div className="qf-brand">
+          <Terminal size={24} aria-hidden="true" />
+          QueryForge
         </div>
-
-        <nav className="qf-dataset-strip" aria-label="Preloaded 100,000-row datasets">
-          {SYNTHETIC_DATASETS.map((ds) => (
-            <button
-              key={ds.id}
-              type="button"
-              className="qf-dataset-pill"
-              data-active={activeDatasetId === ds.id ? 'true' : 'false'}
-              data-testid={`dataset-pill-${ds.id}`}
-              onClick={() => void handleSelectDataset(ds.id)}
-            >
-              <span
-                className="qf-pill-dot"
-                style={{ background: ds.accentColor }}
-                aria-hidden="true"
-              />
-              {ds.shortTitle}
-            </button>
-          ))}
-        </nav>
-
-        <div className="qf-topbar-right">
-          <button
-            type="button"
-            className="qf-btn-ghost qf-mobile-schema-btn"
-            data-testid="mobile-schema-toggle"
-            aria-expanded={mobileSchemaOpen}
-            onClick={() => setMobileSchemaOpen((o) => !o)}
-          >
-            <Database size={13} aria-hidden="true" />
-            Schema ({catalog.length})
-          </button>
-
-          <div className="qf-engine-badge" data-testid="engine-status-badge">
-            <span className="qf-engine-pulse" aria-hidden="true" />
-            <span>DuckDB-WASM</span>
-            <span className="qf-engine-detail">• {bootSummary}</span>
-          </div>
-        </div>
+        <span className="qf-local"><LockKeyhole size={16} /> Files stay in your browser</span>
+        <a href="https://erviclabs.com" className="qf-backlink" data-testid="ervic-labs-link">
+          ← Ervic Labs
+        </a>
+        <button
+          type="button"
+          className="qf-btn-ghost qf-mobile-schema-btn"
+          data-testid="mobile-schema-toggle"
+          aria-expanded={mobileSchemaOpen}
+          onClick={() => setMobileSchemaOpen((o) => !o)}
+        >
+          <Database size={13} aria-hidden="true" />
+          Schema ({catalog.length})
+        </button>
       </header>
 
       <div className="qf-workbench">
@@ -344,66 +321,50 @@ export const App: React.FC = () => {
         />
 
         <main className="qf-main">
-          {/* SQL Editor + Query Templates Card */}
-          <section className="qf-card" aria-label="Live SQL Editor and Query Templates">
+          <nav className="qf-dataset-strip" aria-label="Sample datasets">
+            {SYNTHETIC_DATASETS.map((ds) => (
+              <button
+                key={ds.id}
+                type="button"
+                aria-pressed={activeDatasetId === ds.id}
+                data-testid={`dataset-pill-${ds.id}`}
+                disabled={bootStatus !== 'ready' || isRunningQuery}
+                onClick={() => void handleSelectDataset(ds.id)}
+              >
+                {datasetLabels[ds.id]}
+              </button>
+            ))}
+          </nav>
+
+          <section className="qf-card" aria-label="SQL editor">
             <div className="qf-editor-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Sparkles size={14} color="#2dd4bf" aria-hidden="true" />
-                <span style={{ fontWeight: 700, fontSize: 12.5 }}>SQL Query Terminal</span>
-                <button
-                  type="button"
-                  className="qf-btn-ghost"
-                  data-testid="stream-100k-btn"
-                  disabled={bootStatus !== 'ready' || isRunningQuery}
-                  onClick={() => void handleSelectTableQuery(activeDatasetId)}
-                >
-                  <Layers size={12} aria-hidden="true" />
-                  Stream All 100,000 Rows
-                </button>
-              </div>
-
-              <div className="qf-exec-telemetry">
-                {resultFrame && (
-                  <>
-                    <span className="qf-metric-pill tabular" data-testid="execution-ms-readout">
-                      <Clock size={12} color="#2dd4bf" aria-hidden="true" />
-                      <strong>{resultFrame.executionMs.toFixed(2)} ms</strong>
-                    </span>
-                    <span className="qf-metric-pill tabular" data-testid="result-dimensions-pill">
-                      <strong>{resultFrame.rowCount.toLocaleString('en-US')}</strong> rows ×{' '}
-                      {resultFrame.columns.length} cols
-                    </span>
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  className="qf-btn-primary"
-                  data-testid="run-sql-btn"
-                  disabled={bootStatus !== 'ready' || isRunningQuery}
-                  onClick={() => void runSqlStatement(sqlText)}
-                >
-                  <Play size={13} fill="currentColor" aria-hidden="true" />
-                  {isRunningQuery ? 'Executing...' : 'Run SQL (⌘↵)'}
-                </button>
-              </div>
-            </div>
-
-            <div className="qf-template-bar" role="toolbar" aria-label="One-click SQL templates">
-              {datasetTemplates.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className="qf-template-chip"
-                  data-active={activeTemplateId === tpl.id ? 'true' : 'false'}
-                  data-testid={`template-${tpl.id}`}
-                  title={tpl.description}
-                  onClick={() => void handleApplyTemplate(tpl)}
-                >
-                  <span>{tpl.title}</span>
-                  <span className="qf-template-badge">{tpl.badge}</span>
-                </button>
-              ))}
+              <h1><CodeXml aria-hidden="true" size={20} /> SQL editor</h1>
+              <select
+                aria-label="Sample queries"
+                className="qf-select qf-samples"
+                data-testid="samples"
+                disabled={bootStatus !== 'ready' || isRunningQuery}
+                value={activeTemplateId}
+                onChange={(event) => {
+                  const sample = datasetTemplates.find(tpl => tpl.id === event.target.value);
+                  if (sample) void handleApplyTemplate(sample);
+                }}
+              >
+                <option value="" disabled>Sample queries</option>
+                {datasetTemplates.map(tpl => (
+                  <option key={tpl.id} value={tpl.id}>{sampleLabels[tpl.id] ?? tpl.title}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="qf-btn-primary"
+                data-testid="run-sql-btn"
+                disabled={bootStatus !== 'ready' || isRunningQuery}
+                onClick={() => void runSqlStatement(sqlText)}
+              >
+                <Play size={16} fill="currentColor" aria-hidden="true" />
+                {isRunningQuery ? 'Running…' : 'Run SQL'}
+              </button>
             </div>
 
             {queryError && (
@@ -413,7 +374,7 @@ export const App: React.FC = () => {
             )}
 
             <div className="qf-editor-body">
-              <div className="qf-line-gutter" aria-hidden="true">
+              <div ref={gutterRef} className="qf-line-gutter" aria-hidden="true">
                 {Array.from({ length: lineCount }, (_, idx) => (
                   <div key={idx + 1}>{idx + 1}</div>
                 ))}
@@ -427,7 +388,14 @@ export const App: React.FC = () => {
                 autoCapitalize="off"
                 autoCorrect="off"
                 value={sqlText}
-                onChange={(e) => setSqlText(e.target.value)}
+
+                onScroll={(e) => {
+                  if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                }}
+                onChange={(e) => {
+                  setActiveTemplateId('');
+                  setSqlText(e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                     e.preventDefault();
@@ -438,52 +406,71 @@ export const App: React.FC = () => {
             </div>
           </section>
 
-          {/* Workspace Output Mode Toggle */}
+          <div className="qf-editor-footer">
+            <button
+              type="button"
+              className="qf-btn-ghost"
+              data-testid="stream-100k-btn"
+              disabled={bootStatus !== 'ready' || isRunningQuery}
+              onClick={() => void handleSelectTableQuery(activeDatasetId)}
+            >
+              <Layers size={16} aria-hidden="true" />
+              View all 100,000 rows
+            </button>
+            <span className="qf-local"><LockKeyhole size={16} /> Files stay in your browser</span>
+          </div>
+
           <div className="qf-view-bar">
+            <div className="qf-status" role="status">
+              <h2>{queryError && resultFrame ? 'Previous results' : 'Results'}</h2>
+              {resultFrame && (
+                <span className="tabular" data-testid="execution-ms-readout">
+                  {resultFrame.rowCount.toLocaleString('en-US')} {resultFrame.rowCount === 1 ? 'row' : 'rows'} ·{' '}
+                  {resultFrame.columns.length} {resultFrame.columns.length === 1 ? 'column' : 'columns'} ·{' '}
+                  {resultFrame.executionMs.toFixed(2)} ms
+                </span>
+              )}
+            </div>
             <div className="qf-segmented" role="group" aria-label="Output workspace layout">
               <button
                 type="button"
                 className="qf-seg-btn"
-                data-active={viewMode === 'split' ? 'true' : 'false'}
+                aria-pressed={viewMode === 'split' ? 'true' : 'false'}
                 onClick={() => setViewMode('split')}
               >
-                <LayoutGrid size={12} aria-hidden="true" />
-                Split Workbench
+                <LayoutGrid size={16} aria-hidden="true" />
+                Both
               </button>
               <button
                 type="button"
                 className="qf-seg-btn"
-                data-active={viewMode === 'grid' ? 'true' : 'false'}
+                aria-pressed={viewMode === 'grid' ? 'true' : 'false'}
                 onClick={() => setViewMode('grid')}
               >
-                <Columns3 size={12} aria-hidden="true" />
-                100k Grid Focus
+                <Columns3 size={16} aria-hidden="true" />
+                Table
               </button>
               <button
                 type="button"
                 className="qf-seg-btn"
-                data-active={viewMode === 'chart' ? 'true' : 'false'}
+                aria-pressed={viewMode === 'chart' ? 'true' : 'false'}
                 onClick={() => setViewMode('chart')}
               >
-                <Sparkles size={12} aria-hidden="true" />
-                Chart Focus
+                <ChartColumn size={16} aria-hidden="true" />
+                Chart
               </button>
             </div>
-
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11,
-                color: '#94a3b8',
-              }}
-              className="tabular"
-            >
-              100% In-Browser Execution • Zero Backend Calls
-            </span>
           </div>
 
           {resultFrame ? (
             <>
+              {(viewMode === 'split' || viewMode === 'grid') && (
+                <VirtualizedDataGrid
+                  frame={resultFrame}
+                  expanded={viewMode === 'grid'}
+                  onExportParquet={handleExportParquet}
+                />
+              )}
               {(viewMode === 'split' || viewMode === 'chart') && (
                 <AutoChartBuilder
                   frame={resultFrame}
@@ -492,14 +479,6 @@ export const App: React.FC = () => {
                   preferredY={chartHints.y}
                   preferredMatrix={chartHints.matrix}
                   expanded={viewMode === 'chart'}
-                />
-              )}
-
-              {(viewMode === 'split' || viewMode === 'grid') && (
-                <VirtualizedDataGrid
-                  frame={resultFrame}
-                  expanded={viewMode === 'grid'}
-                  onExportParquet={handleExportParquet}
                 />
               )}
             </>
@@ -514,7 +493,7 @@ export const App: React.FC = () => {
               }}
             >
               {bootStatus === 'booting'
-                ? 'Booting local DuckDB-WASM engine and generating 300,000 synthetic rows...'
+                ? 'Loading sample data…'
                 : 'Execute a SQL query above to inspect results.'}
             </section>
           )}
