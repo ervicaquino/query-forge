@@ -99,6 +99,7 @@ test.describe('QueryForge E2E Workbench Verification', () => {
 
     // Hover canvas center to trigger interactive tooltip on heatmap
     const canvas = page.getByTestId('auto-chart-canvas');
+    await canvas.scrollIntoViewIfNeeded();
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
     if (box) {
